@@ -1,7 +1,7 @@
 ---
 description: Correct a rejected or failed proposal or the eligible remainder of a batch, then raise an immutable replacement.
 argument-hint: <proposal or batch id, PROP/BATCH reference, or Dough proposal link>
-allowed-tools: Bash(python:*), Bash(python3:*), Bash(py:*), Bash(dough:*), mcp__dough__proposals__get, mcp__dough__proposals__propose, mcp__dough__proposals__propose_batch, mcp__dough__tools__describe, mcp__plugin_dough_dough__proposals__get, mcp__plugin_dough_dough__proposals__propose, mcp__plugin_dough_dough__proposals__propose_batch, mcp__plugin_dough_dough__tools__describe, mcp__claude_ai_dough__proposals__get, mcp__claude_ai_dough__proposals__propose, mcp__claude_ai_dough__proposals__propose_batch, mcp__claude_ai_dough__tools__describe
+allowed-tools: Bash(python:*), Bash(python3:*), Bash(py:*), Bash(dough:*), mcp__dough__proposals__get, mcp__dough__proposals__propose, mcp__dough__proposals__propose_batch, mcp__dough__tools__describe, mcp__plugin_dough_dough__proposals__get, mcp__plugin_dough_dough__proposals__propose, mcp__plugin_dough_dough__proposals__propose_batch, mcp__plugin_dough_dough__tools__describe, mcp__claude_ai_dough__proposals__get, mcp__claude_ai_dough__proposals__propose, mcp__claude_ai_dough__proposals__propose_batch, mcp__claude_ai_dough__tools__describe, mcp__dough__proposals__journal_entry, mcp__plugin_dough_dough__proposals__journal_entry, mcp__claude_ai_dough__proposals__journal_entry
 ---
 
 Pick up and correct this proposal or batch: $ARGUMENTS

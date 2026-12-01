@@ -81,18 +81,29 @@ edit is possible for a target at all is the server's to say: if
 `tools.describe("proposals.propose")` lists no `update_journal_entry` for it,
 reverse and repost.
 
-**Start from the live entry.** Read it with `proposals.journal_entry` (by `id`
-or `docNumber`, against the same `connector` you will propose to). It returns
-the lines as they are now, already in the shape the edit takes, with every
-account, name, class and location by id, and `editable` saying whether an
-edit will be accepted at all. Do not build the lines from the data lake: it is
-a synced copy and can lag, and a line it has not caught up with gets deleted.
+**Know whether anyone is there before you choose.** Run the evidence scan
+(step 3 of "Evidence-backed proposals") first; its `unattended` field is the
+only signal. Unattended, never stop to ask: take the default given below.
 
-**Edit it in place** (`update_journal_entry`). The same entry and number, the
-memo kept unless you change it, the corrected lines. The ledger shows one entry
-at the final amounts. Use it when `editable` is true, the period is open, the
-change stays in the same month, and nobody needs the superseded figure kept as
-its own entry.
+**Start from the entry as it is now.**
+- **QuickBooks:** read it with `proposals.journal_entry` (by `id` or
+  `docNumber`, against the same `connector` you will propose to). It returns
+  the lines in the shape the edit takes, every account, name, class and
+  location by id, plus `editable` and, when it is false, `notEditable` saying
+  why. If that tool is not in your catalog, do not edit: ask the person for the
+  current lines, or, unattended, stop and report that the entry could not be read.
+- **NetSuite:** there is no live read. Get the original lines from the person;
+  if you use the data lake, say in the `rationale` that it is a synced copy and
+  may lag, and have the approver check the lines against NetSuite.
+
+Never build an edit's lines from the data lake: a line it has not caught up
+with gets deleted.
+
+**Edit it in place** (`update_journal_entry`, QuickBooks). The same entry and
+number, the memo kept unless you change it, the corrected lines. The ledger
+shows one entry at the final amounts. Use it when `editable` is true, the
+period is open, the change stays in the same month, and nobody needs the
+superseded figure kept as its own entry.
 - Send `lines` as the **complete final list**, not a delta. A line left out is
   deleted, and a class, location, customer or vendor left off a line is cleared.
 - Start from the lines `proposals.journal_entry` returned, change only what the
@@ -101,11 +112,12 @@ its own entry.
   carrying its dimensions. Say in the `rationale` which lines changed, from
   what to what.
 
-**Reverse and repost** (`journal_entry`, two entries in one
-`proposals.propose_batch`): the original with its sides swapped, then the
-corrected entry. Every figure ever posted stays on the ledger. Use it when the
-period is closed or already reported, the controller wants every posted figure
-kept, or the correction moves the amount into another month.
+**Reverse and repost** (`journal_entry`, both entries in one
+`proposals.propose_batch`, with the evidence on the batch): the original with
+its sides swapped, then the corrected entry. Every figure ever posted stays on
+the ledger. Use it when the period is closed or already reported, the
+controller wants every posted figure kept, or the correction moves the amount
+into another month.
 - **Date both entries deliberately; never copy the original's date by
   default.** If the original's period is closed or reported, date the reversal
   and the corrected entry in the current open period. If the amount is moving
@@ -114,25 +126,26 @@ kept, or the correction moves the amount into another month.
   the `rationale`.
 - **The two post independently.** After approval, read both children with
   `proposals.get`. If only one posted, the books are half-corrected: say so
-  plainly, and fix the one that failed with `/dough:proposal_fix` (or
-  `proposals.propose_batch` with `derivedFromBatchId`). Never raise the whole
-  pair again, which would post the half that landed a second time.
+  plainly, and fix the one that failed with `/dough:proposal_fix`. Never raise
+  the whole pair again, which would post the half that landed a second time.
 
-**Neither, when `editable` is false because of sales tax, a tax code, a
-billable line or a line tagged to an employee.** A `journal_entry` line cannot
-carry those either, so a reversal cannot mirror the original and would leave
-them unbalanced. Tell the person; it has to be corrected in QuickBooks. (A
-closed period or a non-USD entry is not this case: reverse and repost.)
+**Neither: tell the person.** When `editable` is false for any reason other
+than a closed period, read `notEditable` and stop: the entry has something
+neither an edit nor a reversal through `journal_entry` can carry (sales tax, a
+tax code, a billable line, a line tagged to an employee, a name with no type,
+a non-journal line, a zero amount) or it is not in USD, where a reversal would
+post at today's exchange rate and leave a residual. It has to be corrected in
+QuickBooks by a person. (A closed period alone is not this case: reverse and
+repost.)
 
-**Which one is the controller's call.** Attended, ask when unsure. Unattended
-(`unattended: true` in the evidence scan, nobody to ask), reverse and repost,
-which keeps every figure, and say in the `rationale` that you chose it because
-nobody could be asked.
+**Which one is the controller's call.** Attended, ask when unsure. Unattended,
+reverse and repost, which keeps every figure, and say in the `rationale` that
+you chose it because nobody could be asked.
 
-**If an edit is refused when it posts because the entry changed in
-QuickBooks**, do not resend it. Read the entry again with
-`proposals.journal_entry` and propose from what is there now: someone else's
-change may need to stay.
+**If an edit fails at posting because the entry changed in QuickBooks**, do
+not resend it. Read the entry again with `proposals.journal_entry`, and raise
+the corrected edit through `/dough:proposal_fix`, derived from the failed
+proposal, so the two stay linked: someone else's change may need to stay.
 
 ### Do not re-implement the tool's checks
 The tool already enforces balanced debits and credits, at least two lines, cent
@@ -287,7 +300,9 @@ quietly propose without evidence.
    `transcript: { evidenceId, sessionId, manifest }` on the proposal call the
    invoking workflow requires: `proposals.propose` for `/dough:propose` and a
    standalone `/dough:proposal_fix`, or `proposals.propose_batch` when fixing a
-   batch. The manifest has one entry per retained file with `key`, `filename`,
+   batch or when the skill calls for a new batch (a reversal and its repost).
+   One evidence set covers the whole batch; never split a batch into separate
+   proposals to attach it. The manifest has one entry per retained file with `key`, `filename`,
    `sha256`, `bytes`, `mime`, `role`, and its note. Send rationale separately on
    each proposal or batch item. Never inline transcript or file contents into MCP.
 
