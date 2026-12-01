@@ -75,40 +75,64 @@ one thing this field exists to prevent.
 
 ### Correcting a journal entry already posted: edit it, or reverse and repost
 A true-up is the common case: an accrual was posted from numbers that were not
-final, and now they are. QuickBooks offers two ways to correct it, and they
-leave different books behind.
+final, and now they are. A correction can edit the entry in place, or reverse
+it and post a new one, and the two leave different books behind. Whether an
+edit is possible for a target at all is the server's to say: if
+`tools.describe("proposals.propose")` lists no `update_journal_entry` for it,
+reverse and repost.
 
-**Edit it in place** (`update_journal_entry`, "Edit journal entry"). The same
-entry, with its number, keeps its memo unless you change it, and gets the
-corrected lines. The ledger shows one entry at the final amounts. Use it when:
-- the entry's period is still open, and the change stays in the same month;
-- nobody needs the superseded figure to stay visible as its own entry.
+**Start from the live entry.** Read it with `proposals.journal_entry` (by `id`
+or `docNumber`, against the same `connector` you will propose to). It returns
+the lines as they are now, already in the shape the edit takes, with every
+account, name, class and location by id, and `editable` saying whether an
+edit will be accepted at all. Do not build the lines from the data lake: it is
+a synced copy and can lag, and a line it has not caught up with gets deleted.
 
-Send `lines` as the **complete final list**, not a delta. A line you leave out
-is deleted, and a class, location, customer or vendor you leave off a line is
-cleared. So copy every line you are not changing exactly as it is. Name the
-entry by `id` when it has no document number or shares one. The approver sees
-the entry as it stood when you proposed, next to your lines.
+**Edit it in place** (`update_journal_entry`). The same entry and number, the
+memo kept unless you change it, the corrected lines. The ledger shows one entry
+at the final amounts. Use it when `editable` is true, the period is open, the
+change stays in the same month, and nobody needs the superseded figure kept as
+its own entry.
+- Send `lines` as the **complete final list**, not a delta. A line left out is
+  deleted, and a class, location, customer or vendor left off a line is cleared.
+- Start from the lines `proposals.journal_entry` returned, change only what the
+  correction is for, and check before you propose: the same number of lines
+  unless you meant to add or remove one, and every unchanged line still
+  carrying its dimensions. Say in the `rationale` which lines changed, from
+  what to what.
 
 **Reverse and repost** (`journal_entry`, two entries in one
-`proposals.propose_batch`: the original with its sides swapped, then the
-corrected entry). Every figure ever posted stays on the ledger. Use it when:
-- the period is closed or the numbers have already been reported, or the
-  controller wants every posted figure kept;
-- the correction moves the amount into another month;
-- the edit was refused for a reason only a new entry gets round (the entry has
-  sales tax, billable lines or a line tagged to an employee, or it is not in
-  USD).
+`proposals.propose_batch`): the original with its sides swapped, then the
+corrected entry. Every figure ever posted stays on the ledger. Use it when the
+period is closed or already reported, the controller wants every posted figure
+kept, or the correction moves the amount into another month.
+- **Date both entries deliberately; never copy the original's date by
+  default.** If the original's period is closed or reported, date the reversal
+  and the corrected entry in the current open period. If the amount is moving
+  to another month and the original's month is still open, date the reversal
+  as the original and the corrected entry in the new month. Put both dates in
+  the `rationale`.
+- **The two post independently.** After approval, read both children with
+  `proposals.get`. If only one posted, the books are half-corrected: say so
+  plainly, and fix the one that failed with `/dough:proposal_fix` (or
+  `proposals.propose_batch` with `derivedFromBatchId`). Never raise the whole
+  pair again, which would post the half that landed a second time.
 
-If you are not sure which the person wants, ask: it is their controller's
-call, and the two leave different audit trails. Say in the `rationale` which
-you chose, the old and new figures, and why.
+**Neither, when `editable` is false because of sales tax, a tax code, a
+billable line or a line tagged to an employee.** A `journal_entry` line cannot
+carry those either, so a reversal cannot mirror the original and would leave
+them unbalanced. Tell the person; it has to be corrected in QuickBooks. (A
+closed period or a non-USD entry is not this case: reverse and repost.)
 
-If an edit is refused when it posts because the entry **changed in QuickBooks**
-after you proposed, do not resend it. Read the entry again and propose from what
-is there now: someone else's change may need to stay.
+**Which one is the controller's call.** Attended, ask when unsure. Unattended
+(`unattended: true` in the evidence scan, nobody to ask), reverse and repost,
+which keeps every figure, and say in the `rationale` that you chose it because
+nobody could be asked.
 
-This is QuickBooks only. NetSuite has no edit action; reverse and repost there.
+**If an edit is refused when it posts because the entry changed in
+QuickBooks**, do not resend it. Read the entry again with
+`proposals.journal_entry` and propose from what is there now: someone else's
+change may need to stay.
 
 ### Do not re-implement the tool's checks
 The tool already enforces balanced debits and credits, at least two lines, cent
