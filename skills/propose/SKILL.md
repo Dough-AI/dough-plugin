@@ -1,6 +1,6 @@
 ---
 name: propose
-description: Use when something needs to be WRITTEN to a system Dough is connected to — creating or editing an account, a customer, a vendor or an item; raising an invoice, a transfer, a purchase order or a journal entry; an accrual, a reclass, a correcting or adjusting entry — or any time you are about to tell someone to go and make that change by hand in QuickBooks, NetSuite or whatever system they use. Raises the change for human approval instead of performing it; nothing is written until a person approves.
+description: Use when something needs to be WRITTEN to a system Dough is connected to — creating or editing an account, a customer, a vendor or an item; raising an invoice, a transfer, a purchase order or a journal entry; an accrual, a reclass, a correcting or adjusting entry, or a true-up of a journal entry already posted — or any time you are about to tell someone to go and make that change by hand in QuickBooks, NetSuite or whatever system they use. Raises the change for human approval instead of performing it; nothing is written until a person approves.
 ---
 
 # Proposing a write
@@ -72,6 +72,43 @@ when a person has actually walked through the payload with you — the amounts, 
 accounts, the date. It is an audit field: an approver who sees `human` believes a
 second person already looked. Claiming it for a payload you assembled alone is the
 one thing this field exists to prevent.
+
+### Correcting a journal entry already posted: edit it, or reverse and repost
+A true-up is the common case: an accrual was posted from numbers that were not
+final, and now they are. QuickBooks offers two ways to correct it, and they
+leave different books behind.
+
+**Edit it in place** (`update_journal_entry`, "Edit journal entry"). The same
+entry, with its number, keeps its memo unless you change it, and gets the
+corrected lines. The ledger shows one entry at the final amounts. Use it when:
+- the entry's period is still open, and the change stays in the same month;
+- nobody needs the superseded figure to stay visible as its own entry.
+
+Send `lines` as the **complete final list**, not a delta. A line you leave out
+is deleted, and a class, location, customer or vendor you leave off a line is
+cleared. So copy every line you are not changing exactly as it is. Name the
+entry by `id` when it has no document number or shares one. The approver sees
+the entry as it stood when you proposed, next to your lines.
+
+**Reverse and repost** (`journal_entry`, two entries in one
+`proposals.propose_batch`: the original with its sides swapped, then the
+corrected entry). Every figure ever posted stays on the ledger. Use it when:
+- the period is closed or the numbers have already been reported, or the
+  controller wants every posted figure kept;
+- the correction moves the amount into another month;
+- the edit was refused for a reason only a new entry gets round (the entry has
+  sales tax, billable lines or a line tagged to an employee, or it is not in
+  USD).
+
+If you are not sure which the person wants, ask: it is their controller's
+call, and the two leave different audit trails. Say in the `rationale` which
+you chose, the old and new figures, and why.
+
+If an edit is refused when it posts because the entry **changed in QuickBooks**
+after you proposed, do not resend it. Read the entry again and propose from what
+is there now: someone else's change may need to stay.
+
+This is QuickBooks only. NetSuite has no edit action; reverse and repost there.
 
 ### Do not re-implement the tool's checks
 The tool already enforces balanced debits and credits, at least two lines, cent
