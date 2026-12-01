@@ -1,7 +1,7 @@
 ---
 description: Raise a write to a connected accounting system for human approval, with the session and its evidence attached.
 argument-hint: [what to propose, e.g. "accrue Sept contractor invoices"]
-allowed-tools: Bash(python:*), Bash(python3:*), Bash(py:*), Bash(dough:*), mcp__dough__proposals__propose, mcp__dough__proposals__actions, mcp__dough__tools__describe, mcp__plugin_dough_dough__proposals__propose, mcp__plugin_dough_dough__proposals__actions, mcp__plugin_dough_dough__tools__describe, mcp__claude_ai_dough__proposals__propose, mcp__claude_ai_dough__proposals__actions, mcp__claude_ai_dough__tools__describe
+allowed-tools: Bash(python:*), Bash(python3:*), Bash(py:*), Bash(dough:*), mcp__dough__proposals__propose, mcp__dough__proposals__actions, mcp__dough__tools__describe, mcp__plugin_dough_dough__proposals__propose, mcp__plugin_dough_dough__proposals__actions, mcp__plugin_dough_dough__tools__describe, mcp__claude_ai_dough__proposals__propose, mcp__claude_ai_dough__proposals__actions, mcp__claude_ai_dough__tools__describe, mcp__dough__proposals__journal_entry, mcp__dough__proposals__propose_batch, mcp__dough__proposals__get, mcp__plugin_dough_dough__proposals__journal_entry, mcp__plugin_dough_dough__proposals__propose_batch, mcp__plugin_dough_dough__proposals__get, mcp__claude_ai_dough__proposals__journal_entry, mcp__claude_ai_dough__proposals__propose_batch, mcp__claude_ai_dough__proposals__get
 ---
 
 Load the `propose` skill and follow it to build the entry. $ARGUMENTS
@@ -136,7 +136,7 @@ is the better outcome.
    sees the gap. Attaching again without that object is the one action that would
    hide it.
 
-6. **Propose.** Call `proposals.propose` as the skill directs, with:
+6. **Propose.** Call `proposals.propose` as the skill directs (or `proposals.propose_batch` when the skill calls for a batch, such as a reversal and its repost, with the same `transcript` on the batch), with:
 
    `transcript: { evidenceId, sessionId, manifest }`
 
