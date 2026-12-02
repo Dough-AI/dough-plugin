@@ -32,11 +32,12 @@ On first use, Claude Code will prompt you to sign in to Dough (OAuth). Then run
   tabs in place so formulas on other tabs survive), `gws-connect` (get `gws`
   installed and authorised for Sheets, Docs and Drive), `propose` (raise a write to a connected
   accounting system for human approval instead of performing it), and
-  `run-agent` (open a published Dough agent inside the current session, so its
-  own instructions and skills take over without leaving Claude; its scripts fetch
-  their own credentials, so nothing lands in the session environment). That works
-  in the desktop app; in the terminal CLI it fetches the agent and says how to
-  open it.
+  `run-agent` (run a published Dough agent, found by name or by what it does: here,
+  inside the current session, so its own instructions and skills take over without
+  leaving Claude; or, for an agent in Production, in Dough's cloud, after asking for
+  the month's inputs, with a link to the run). Here works in the desktop app; in the
+  terminal CLI it fetches the agent and says how to open it. Its scripts fetch their
+  own credentials, so nothing lands in the session environment.
 - **Commands:** `/dough:status`, and `/dough:propose` — raises a write for
   approval with the session transcript and the files behind it attached, so an
   approver can see what the numbers came from. Evidence is hashed locally and
