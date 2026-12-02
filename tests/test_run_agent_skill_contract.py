@@ -244,3 +244,70 @@ def test_readme_lists_the_skill():
     assert "run-agent" in README.read_text(encoding="utf-8"), (
         "add run-agent to the README skills list"
     )
+
+
+# --- Here or in Dough's cloud (Production agents, Dough-Alpha spec 2026-12-01) ---
+
+
+def test_no_name_switches_to_search_and_never_guesses():
+    # Measured baseline: with no name, a model invented its own list step and
+    # offered archived agents. The skill must say where the list comes from,
+    # that archived agents are left out, and that it never starts on a guess.
+    body = flat(SKILL)
+    assert "dough agent list --json" in body
+    assert near(body, "Which agent do you want to run?", "name, part of one, or what it does")
+    assert near(body, "Leave out", "archived agents", window=80)
+    assert near(body, "None: say so", "Never guess and start", window=120)
+
+
+def test_cloud_is_offered_only_for_a_production_version():
+    # The server refuses a cloud run for an agent not in Production; offering
+    # the choice anyway sends the person down a path that ends in a refusal.
+    body = flat(SKILL)
+    assert near(body, "`production` is a version", "here, or in Dough's cloud?")
+    assert near(body, "`production` is null", "runs here only", "turns Production on")
+
+
+def test_terminal_here_is_explained_before_the_choice():
+    # In the terminal CLI "here" stops at fetching; saying so before they pick
+    # keeps a person from choosing an option that ends in "go elsewhere".
+    body = flat(SKILL)
+    assert near(body, "In the terminal CLI, add that", "here", "from a terminal", window=200)
+
+
+def test_cloud_path_does_not_move_the_session():
+    # Measured baseline: a model moved the session into the agent folder before
+    # a cloud run, spending a whole turn on something the cloud never uses.
+    body = flat(SKILL)
+    assert near(body, "This session stays where it is", "do not move the session")
+    assert near(body, "fresh temporary folder", "--version <production>", window=200)
+
+
+def test_cloud_inputs_follow_the_contract_kinds():
+    # Measured baseline: the run-file format and which inputs to ask for were guessed.
+    body = flat(SKILL)
+    for needle in ("`sheet` or `prior`", "`file`: a Drive file link", "`lake`: never asked",
+                   "with an `id:` in the contract is fixed", "this step is yours; the run won't wait for it"):
+        assert needle in body, needle
+    assert near(body, "the output folder", "scratch folder in your own My Drive", "not a shared drive")
+    assert "drive_folder:" in body and "drive_file:" in body
+
+
+def test_cloud_run_command_and_refusal_loop():
+    body = flat(SKILL)
+    assert "dough hosted run --production <name> --period <YYYY-MM> --run-file <path> --json" in body
+    assert near(body, "Relay each line as written", "ask only for what it names", "run file is kept")
+
+
+def test_cloud_run_is_not_polled_and_the_sheet_is_not_read():
+    # The person reviews the Sheet (ruling 2026-10-28); polling spends the
+    # person's session on a run that tells them itself when it's done.
+    body = flat(SKILL)
+    assert near(body, "Do not poll the run", "do not open or read the Sheet", "the person reviews it")
+
+
+def test_production_version_is_named():
+    # Production runs the newest Approved version, which may not be the latest
+    # published one; a person who isn't told assumes the latest.
+    body = flat(SKILL)
+    assert near(body, "always uses the `production` version", "newest Approved", "not necessarily the latest")
