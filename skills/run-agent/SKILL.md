@@ -138,6 +138,12 @@ agent into a working folder and do not move the session.
       - `lake`: never asked; Dough reads it.
       - `manual`: not asked. List it before the run with "this step is yours; the run
         won't wait for it".
+
+      No link to hand? With their yes, search their Drive for it, using the input's
+      name and its `where:` hint (`gws drive files list` with a `name contains`
+      query). Show each match with its name, owner and last modified date, and the
+      person picks: a search can also find last month's copy or a test copy, so
+      never pick one yourself.
    3. the output folder: "a scratch folder in your own My Drive (not a shared drive,
       and not the folder your inputs are in)". The run writes its Sheet there.
 3. **Write the run file** to a temporary path (never the working folder or an agent
