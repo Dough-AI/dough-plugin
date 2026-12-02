@@ -311,3 +311,12 @@ def test_production_version_is_named():
     # published one; a person who isn't told assumes the latest.
     body = flat(SKILL)
     assert near(body, "always uses the `production` version", "newest Approved", "not necessarily the latest")
+
+
+def test_cloud_inputs_may_be_found_by_drive_search_but_the_person_picks():
+    # Uday, 2026-12-02: searching Drive for an input is fine when the person has no
+    # link. A search can match last month's copy or a UAT copy, so the person chooses.
+    body = flat(SKILL)
+    assert near(body, "No link to hand?", "search their Drive", "`where:` hint", window=500)
+    assert near(body, "No link to hand?", "name, owner and last modified", "the person picks", window=700)
+    assert near(body, "No link to hand?", "never pick one yourself", window=700)
