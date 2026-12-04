@@ -310,3 +310,62 @@ def test_manifest_names_are_reserved_for_data_sheets(tmp_path):
         result = run("create", str(tmp_path / "book.xlsx"), "--payload", payload(tmp_path, [entry(tmp_path, sheet=name)]))
         assert result.returncode == 2
         assert "reserved" in result.stderr
+
+
+def client_mcp_entry(tmp_path, rows="Id,TotalAmt\n101,10.50\n102,20\n", count=2, **meta_overrides):
+    csv_file = csv_path(tmp_path, "rows.csv", rows)
+    meta = {
+        "clientMcpId": "7b802d42-511a-4b55-9b5c-b37e16a01f69", "definitionSha256": "a" * 64, "period": "2026-09",
+        "params": {}, "sessionId": "s-1", "toolUseIds": ["toolu_01", "toolu_02"], "signedInAs": None,
+        "claudeCodeVersion": "2.1.336", "collectedAt": "2026-12-04T10:00:00.000Z", "rowCount": count,
+        "controlCount": None, "controlSum": None, **meta_overrides,
+    }
+    meta_file = tmp_path / "rows.meta.json"
+    meta_file.write_text(json.dumps(meta))
+    return {"sheet": "QBO Invoices", "queryName": "QBO invoices for the month", "csvPath": csv_file,
+            "clientMcpMeta": str(meta_file)}
+
+
+def test_a_client_mcp_tab_writes_kind_client_mcp_and_the_sha_into_sql_snapshot(tmp_path):
+    book = tmp_path / "book.xlsx"
+    result = run("create", str(book), "--payload", payload(tmp_path, [client_mcp_entry(tmp_path)]))
+    assert result.returncode == 0, result.stderr
+    ws = load_workbook(book)["Dough Manifest"]
+    assert ws["B4"].value == "7b802d42-511a-4b55-9b5c-b37e16a01f69"
+    assert ws["C4"].value == "QBO invoices for the month"
+    snapshot = json.loads(ws["D4"].value)
+    assert snapshot == {"kind": "client_mcp", "clientMcpId": "7b802d42-511a-4b55-9b5c-b37e16a01f69",
+                        "definitionSha256": "a" * 64, "period": "2026-09", "toolUseIds": ["toolu_01", "toolu_02"]}
+    assert ws["E4"].value == "2026-12-04T10:00:00.000Z"
+    assert ws["F4"].value == 2
+    assert ws["G4"].value == "client MCP; collected 2026-12-04T10:00:00.000Z"
+
+
+def test_a_client_mcp_row_count_mismatch_with_the_meta_is_refused(tmp_path):
+    book = tmp_path / "book.xlsx"
+    result = run("create", str(book), "--payload", payload(tmp_path, [client_mcp_entry(tmp_path, count=3)]))
+    assert result.returncode == 2
+    assert "2 data rows but its collect meta says 3" in result.stderr
+    assert not book.exists()
+
+
+def test_a_client_mcp_entry_may_not_set_its_own_manifest_fields(tmp_path):
+    bad = {**client_mcp_entry(tmp_path), "sqlSnapshot": "typed by hand"}
+    result = run("create", str(tmp_path / "book.xlsx"), "--payload", payload(tmp_path, [bad]))
+    assert result.returncode == 2
+    assert "leave them out" in result.stderr
+
+
+def test_an_unreadable_client_mcp_meta_is_refused(tmp_path):
+    bad = {**client_mcp_entry(tmp_path), "clientMcpMeta": str(tmp_path / "missing.meta.json")}
+    result = run("create", str(tmp_path / "book.xlsx"), "--payload", payload(tmp_path, [bad]))
+    assert result.returncode == 2
+    assert "cannot read clientMcpMeta" in result.stderr
+
+
+def test_a_header_only_client_mcp_csv_matches_a_zero_row_meta(tmp_path):
+    book = tmp_path / "book.xlsx"
+    entry_ = client_mcp_entry(tmp_path, rows="Id,TotalAmt\n", count=0)
+    result = run("create", str(book), "--payload", payload(tmp_path, [entry_]))
+    assert result.returncode == 0, result.stderr
+    assert load_workbook(book)["Dough Manifest"]["F4"].value == 0

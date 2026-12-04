@@ -46,7 +46,8 @@ Each managed DATA sheet:
 ## Refresh contract
 
 For each manifest row being refreshed:
-1. Fetch the current SQL: `queries.get` with the row's `query_id`. The registry
+1. Fetch the current SQL: `queries.get` with the row's `query_id` (a client MCP
+   row is refreshed differently: see below). The registry
    wins over the workbook's `sql_snapshot` — if they differ, tell the user the
    saved query changed. If the saved query was DELETED, fall back to
    `sql_snapshot`, tell the user, and offer to re-save it with `queries.save`.
@@ -61,6 +62,13 @@ For each manifest row being refreshed:
 4. Update the manifest row's `sql_snapshot`, `last_refreshed` (ISO timestamp),
    and `row_count` (number of data rows written).
 Never touch anything outside the data sheet and its manifest row.
+
+## A tab filled from a client MCP
+
+A manifest row whose `sql_snapshot` starts `{"kind":"client_mcp"` holds rows
+`dough client-mcp collect` wrote; its `query_id` is not a saved query. Refresh it
+only by collecting again and passing collect's `.meta.json` as `clientMcpMeta`
+(see the script's `--help`). Never type an MCP response into a managed tab.
 
 ## Creating a managed sheet
 
