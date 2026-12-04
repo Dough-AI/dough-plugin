@@ -8,6 +8,7 @@ gws requests read the number from `arg-budget`.
 """
 
 import importlib.util
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -128,3 +129,42 @@ def test_data_tab_csv_keeps_breaks(tmp_path):
     header, rows = ds.read_csv_file(str(path), "Data")
     assert header == ["Item", "Flags"]
     assert rows == [["A", "duplicate\nstale"], ["B", "one\ntwo"]]
+
+
+def client_mcp_payload(tmp_path, rows="Id,TotalAmt\n101,10.50\n102,20\n", count=2, **extra):
+    (tmp_path / "rows.csv").write_text(rows, encoding="utf-8")
+    (tmp_path / "rows.meta.json").write_text(json.dumps({
+        "clientMcpId": "cm-1", "definitionSha256": "b" * 64, "period": "2026-09", "params": {},
+        "sessionId": "s-1", "toolUseIds": ["toolu_01"], "signedInAs": "ap@example.com",
+        "claudeCodeVersion": "2.1.336", "collectedAt": "2026-12-04T10:00:00.000Z", "rowCount": count,
+        "controlCount": None, "controlSum": None}))
+    entry = {"sheet": "QBO Invoices", "queryName": "QBO invoices", "csvPath": str(tmp_path / "rows.csv"),
+             "clientMcpMeta": str(tmp_path / "rows.meta.json"), **extra}
+    path = tmp_path / "payload.json"
+    path.write_text(json.dumps({"entries": [entry]}))
+    return str(path)
+
+
+def test_a_client_mcp_tab_writes_kind_client_mcp_and_the_sha_into_sql_snapshot(tmp_path):
+    [entry] = ds.load_payload(client_mcp_payload(tmp_path, refreshNotes="period=2026-09"))
+    row = dict(zip(ds.MANIFEST_HEADERS, ds.manifest_values(entry)))
+    assert row["query_id"] == "cm-1"
+    assert row["query_name"] == "QBO invoices"
+    assert json.loads(row["sql_snapshot"]) == {"kind": "client_mcp", "clientMcpId": "cm-1", "definitionSha256": "b" * 64,
+                                               "period": "2026-09", "toolUseIds": ["toolu_01"]}
+    assert row["last_refreshed"] == "2026-12-04T10:00:00.000Z"
+    assert row["row_count"] == 2
+    assert row["refresh_notes"] == "client MCP; collected 2026-12-04T10:00:00.000Z. period=2026-09"
+
+
+def test_a_client_mcp_row_count_mismatch_with_the_meta_is_refused(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exit_:
+        ds.load_payload(client_mcp_payload(tmp_path, count=5))
+    assert exit_.value.code == 2
+    assert "2 data rows but its collect meta says 5" in capsys.readouterr().err
+
+
+def test_a_client_mcp_entry_may_not_set_its_own_manifest_fields(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        ds.load_payload(client_mcp_payload(tmp_path, queryId="typed"))
+    assert "leave them out" in capsys.readouterr().err

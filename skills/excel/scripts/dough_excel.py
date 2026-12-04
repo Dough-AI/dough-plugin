@@ -11,6 +11,15 @@ The payload JSON is assembled by the caller after running the saved query
   {"entries": [{"sheet", "queryId", "queryName", "sqlSnapshot", "refreshedAt",
                 "rowCount", "csvPath", "refreshNotes"}]}
 
+A tab filled from rows `dough client-mcp collect` wrote replaces queryId,
+sqlSnapshot, rowCount and refreshedAt with the meta file collect wrote beside
+the CSV:
+  {"sheet", "queryName", "csvPath", "clientMcpMeta", "refreshNotes"}
+queryName is the client MCP's name. The manifest row then records the client
+MCP id, a JSON sql_snapshot {"kind": "client_mcp", "definitionSha256",
+"period", "toolUseIds", ...} and collect's row count and time; a CSV whose row
+count differs from the meta is refused.
+
 Exit codes: 0 success · 2 usage/validation error · 3 manifest drift or version mismatch.
 """
 
@@ -211,6 +220,53 @@ def write_data_sheet(wb, entry: dict) -> str:
     return f"{entry['sheet']}: {len(rows)} rows · refreshed {entry['refreshedAt']}"
 
 
+
+# ---------------------------------------------------------------------------
+# Client MCPs
+# ---------------------------------------------------------------------------
+# A managed tab filled from rows `dough client-mcp collect` wrote. Its manifest
+# row comes from collect's meta file, never from the caller: the gym's scorer
+# reads `sql_snapshot` to prove the tab holds the rows collect checked, not rows
+# Claude typed from an MCP response.
+CLIENT_MCP_META_FIELDS = ("clientMcpId", "definitionSha256", "period", "toolUseIds", "rowCount", "collectedAt")
+CLIENT_MCP_SET_FIELDS = ("queryId", "sqlSnapshot", "rowCount", "refreshedAt")
+
+
+def client_mcp_entry(entry: dict) -> dict:
+    """Fill a `clientMcpMeta` entry's manifest fields from collect's meta file."""
+    sheet = entry.get("sheet", "?")
+    given = sorted(set(CLIENT_MCP_SET_FIELDS) & set(entry))
+    if given:
+        fail(2, f"payload entry for {sheet!r}: clientMcpMeta sets {given} from the collected rows; leave them out")
+    if "csvPath" not in entry:
+        fail(2, f"payload entry for {sheet!r}: clientMcpMeta needs csvPath, the CSV collect wrote beside it")
+    path = entry["clientMcpMeta"]
+    try:
+        meta = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError) as error:
+        fail(2, f"{sheet}: cannot read clientMcpMeta {path}: {error}")
+    if not isinstance(meta, dict):
+        fail(2, f"{sheet}: clientMcpMeta {path} is not collect's meta file")
+    missing = [f for f in CLIENT_MCP_META_FIELDS if f not in meta]
+    if missing:
+        fail(2, f"{sheet}: clientMcpMeta {path} is missing {missing}: use the .meta.json dough client-mcp collect wrote")
+    ids, count = meta["toolUseIds"], meta["rowCount"]
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or isinstance(count, bool) or not isinstance(count, int):
+        fail(2, f"{sheet}: clientMcpMeta {path} is malformed (toolUseIds must be a list of ids, rowCount a whole number)")
+    _, rows = read_csv_file(entry["csvPath"], sheet)
+    if len(rows) != count:
+        fail(2, f"{sheet}: the CSV has {len(rows)} data rows but its collect meta says {count}. "
+                "Fill the tab from the CSV dough client-mcp collect wrote, unedited, or collect again.")
+    snapshot = json.dumps({"kind": "client_mcp", "clientMcpId": meta["clientMcpId"],
+                           "definitionSha256": meta["definitionSha256"], "period": meta["period"],
+                           "toolUseIds": ids}, separators=(",", ":"))
+    notes = f"client MCP; collected {meta['collectedAt']}"
+    if entry.get("refreshNotes"):
+        notes += f". {entry['refreshNotes']}"
+    return {**entry, "queryId": meta["clientMcpId"], "sqlSnapshot": snapshot, "rowCount": count,
+            "refreshedAt": meta["collectedAt"], "refreshNotes": notes}
+
+
 def load_payload(path: str) -> list:
     try:
         with open(path, encoding="utf-8") as f:
@@ -220,6 +276,7 @@ def load_payload(path: str) -> list:
     entries = payload.get("entries")
     if not isinstance(entries, list) or not entries:
         fail(2, "payload must contain a non-empty 'entries' list")
+    entries = [client_mcp_entry(e) if isinstance(e, dict) and "clientMcpMeta" in e else e for e in entries]
     required = {"sheet", "queryId", "queryName", "sqlSnapshot", "refreshedAt", "rowCount"}
     for entry in entries:
         missing = required - set(entry)

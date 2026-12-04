@@ -60,7 +60,8 @@ Each managed DATA tab:
 ## Refresh contract
 
 For each manifest row being refreshed:
-1. Fetch the current SQL: `queries.get` with the row's `query_id`. The registry
+1. Fetch the current SQL: `queries.get` with the row's `query_id` (a client MCP
+   row is refreshed differently: see below). The registry
    wins over the spreadsheet's `sql_snapshot` — if they differ, tell the user the
    saved query changed. If the saved query was DELETED, fall back to
    `sql_snapshot`, tell the user, and offer to re-save it with `queries.save`.
@@ -81,6 +82,13 @@ goes for replacing the whole spreadsheet through a Drive upload: every tab gets
 a new identity and every tab the user added is gone. The script keeps each
 managed tab's sheet id, so `SUMIFS` on a model tab keeps working across refreshes.
 If a user asks you to delete a managed tab, say what will break first.
+
+## A tab filled from a client MCP
+
+A manifest row whose `sql_snapshot` starts `{"kind":"client_mcp"` holds rows
+`dough client-mcp collect` wrote; its `query_id` is not a saved query. Refresh it
+only by collecting again and passing collect's `.meta.json` as `clientMcpMeta`
+(see the script's `--help`). Never type an MCP response into a managed tab.
 
 ## Creating a managed tab
 

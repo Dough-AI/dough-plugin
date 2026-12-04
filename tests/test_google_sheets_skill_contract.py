@@ -190,9 +190,11 @@ def test_paging_guidance_matches_excel():
 def test_skill_stays_readable():
     """Loaded on every spreadsheet task; the excel skill is ~1200 words. Raised
     from 1600 in 0.32.0 for the plain-tabs section (`put-tab`): it stops an agent
-    chunking a long tab through hundreds of `values update` calls."""
+    chunking a long tab through hundreds of `values update` calls. Raised to 1750
+    in 0.36.0 for the client MCP section: without it an agent passes a client MCP
+    id to `queries.get` on refresh, or types an MCP response into a managed tab."""
     words = len(SKILL.read_text(encoding="utf-8").split())
-    assert words < 1700, words
+    assert words < 1750, words
 
 
 def test_skill_routes_bulk_values_on_plain_tabs_to_put_tab():
