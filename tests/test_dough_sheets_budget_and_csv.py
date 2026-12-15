@@ -203,3 +203,13 @@ def test_an_empty_managed_tab_keeps_a_row_for_formulas_to_point_at(tmp_path, tab
     assert summary in said
     if tabs:                                        # in place: everything is cleared before the smaller paste
         assert "updateCells" in book.requests[0] and book.requests[0]["updateCells"]["fields"] == "*"
+
+
+@pytest.mark.parametrize("had, warned", [(2, True), (3, False), (214, False)])
+def test_growing_a_tab_that_ended_at_its_headers_warns_that_its_formulas_moved(tmp_path, had, warned):
+    """Sheets moves 'QBO Payments'!E3:E below the new rows when a 2-row tab grows; a SUM over it then reads 0."""
+    (tmp_path / "p.csv").write_text("Id,Amount\n1,5\n", encoding="utf-8")
+    entry = {"sheet": "QBO Payments", "csvPath": str(tmp_path / "p.csv"), "refreshedAt": "2026-12-14T00:00:00Z"}
+    book = RecordingBook({"QBO Payments": {"sheetId": 7, "gridProperties": {"rowCount": had, "columnCount": 2}}})
+    said = ds.write_data_sheet(book, OneCopyStaging(), "t1", entry, ds.data_grid(entry))
+    assert ("WARNING" in said and "'QBO Payments'!A3:A" in said) is warned

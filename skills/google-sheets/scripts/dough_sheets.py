@@ -701,7 +701,8 @@ def data_grid(entry: dict) -> list[list]:
 
 
 # Banner, headers, and one row under them even when the result is empty: formulas on other tabs read a data tab
-# from row 3 down, and on a tab that ends at its headers that range is outside the grid, so SUMIFS gives #REF!.
+# from row 3 down, and on a tab that ends at its headers that range is outside the grid. SUMIFS gives #REF!, and
+# however the tab later grows, Sheets moves the range below the new rows: a SUM then reads 0 with no error.
 MIN_DATA_TAB_ROWS = 3
 
 
@@ -711,7 +712,12 @@ def write_data_sheet(book: Spreadsheet, staging: Staging, key: str, entry: dict,
     ncols = max(len(r) for r in grid)
     title = entry["sheet"]
     copy = staging.copy_into(book, key)
+    warning = ""
     if title in book.tabs:
+        if book.tabs[title].get("gridProperties", {}).get("rowCount", MIN_DATA_TAB_ROWS) < MIN_DATA_TAB_ROWS:
+            # Left by a version before 0.36.1. Nothing grows it without the shift, so say what it broke.
+            warning = (f"\nWARNING: {title!r} had no row under its headers, so formulas that read it now point below its "
+                       f"data and may show 0 or #REF!. Enter them again, reading from row 3 ({quote_tab(title)}!A3:A).")
         # Wholesale replace, per contract — but IN PLACE. Deleting the tab
         # would turn every formula that references it into an error,
         # permanently; clearing keeps the sheetId and every reference to it.
@@ -727,7 +733,7 @@ def write_data_sheet(book: Spreadsheet, staging: Staging, key: str, entry: dict,
         requests = [resize_request(target, tab_rows, ncols, title=title)]
     book.batch(requests + data_tab_requests(target, ncols))
     book.reload()
-    return f"{title}: {nrows - 2} rows · refreshed {entry['refreshedAt']}"
+    return f"{title}: {nrows - 2} rows · refreshed {entry['refreshedAt']}{warning}"
 
 
 def write_all(book: Spreadsheet, entries: list[dict], manifest_rows: list[dict]) -> list[str]:
