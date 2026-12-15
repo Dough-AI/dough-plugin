@@ -168,3 +168,38 @@ def test_a_client_mcp_entry_may_not_set_its_own_manifest_fields(tmp_path, capsys
     with pytest.raises(SystemExit):
         ds.load_payload(client_mcp_payload(tmp_path, queryId="typed"))
     assert "leave them out" in capsys.readouterr().err
+
+
+class RecordingBook:
+    """Just enough of Spreadsheet for write_data_sheet: one managed tab already there, or none."""
+
+    def __init__(self, tabs):
+        self.tabs, self.requests = tabs, []
+
+    def batch(self, requests):
+        self.requests += requests
+
+    def reload(self):
+        pass
+
+
+class OneCopyStaging:
+    def copy_into(self, book, key):
+        return {"sheetId": 99}
+
+
+@pytest.mark.parametrize("tabs", [{}, {"QBO Payments": {"sheetId": 7}}], ids=["new tab", "existing tab"])
+@pytest.mark.parametrize("rows, height, summary", [("", 3, "0 rows"), ("1,5\n", 3, "1 rows"), ("1,5\n2,6\n", 4, "2 rows")])
+def test_an_empty_managed_tab_keeps_a_row_for_formulas_to_point_at(tmp_path, tabs, rows, height, summary):
+    """Formulas on other tabs read a managed tab from row 3 down ('QBO Payments'!A3:A). On a tab that ends at
+    its header row that range is outside the grid, and SUMIFS over it is #REF!."""
+    (tmp_path / "p.csv").write_text("Id,Amount\n" + rows, encoding="utf-8")
+    entry = {"sheet": "QBO Payments", "csvPath": str(tmp_path / "p.csv"), "refreshedAt": "2026-12-14T00:00:00Z"}
+    book = RecordingBook(tabs)
+    said = ds.write_data_sheet(book, OneCopyStaging(), "t1", entry, ds.data_grid(entry))
+    [resize] = [r["updateSheetProperties"]["properties"]["gridProperties"] for r in book.requests
+                if "rowCount" in r.get("updateSheetProperties", {}).get("fields", "")]
+    assert resize == {"rowCount": height, "columnCount": 2}
+    assert summary in said
+    if tabs:                                        # in place: everything is cleared before the smaller paste
+        assert "updateCells" in book.requests[0] and book.requests[0]["updateCells"]["fields"] == "*"

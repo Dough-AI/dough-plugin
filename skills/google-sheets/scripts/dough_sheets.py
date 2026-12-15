@@ -700,8 +700,14 @@ def data_grid(entry: dict) -> list[list]:
     return [[banner], list(headers)] + [[coerce(v) for v in row] for row in rows]
 
 
+# Banner, headers, and one row under them even when the result is empty: formulas on other tabs read a data tab
+# from row 3 down, and on a tab that ends at its headers that range is outside the grid, so SUMIFS gives #REF!.
+MIN_DATA_TAB_ROWS = 3
+
+
 def write_data_sheet(book: Spreadsheet, staging: Staging, key: str, entry: dict, grid: list[list]) -> str:
     nrows = len(grid)
+    tab_rows = max(nrows, MIN_DATA_TAB_ROWS)
     ncols = max(len(r) for r in grid)
     title = entry["sheet"]
     copy = staging.copy_into(book, key)
@@ -712,13 +718,13 @@ def write_data_sheet(book: Spreadsheet, staging: Staging, key: str, entry: dict,
         target = book.tabs[title]["sheetId"]
         requests = [
             {"updateCells": {"range": {"sheetId": target}, "fields": "*"}},
-            resize_request(target, nrows, ncols),
+            resize_request(target, tab_rows, ncols),
             copy_paste_request(copy["sheetId"], nrows, ncols, target, 0),
             {"deleteSheet": {"sheetId": copy["sheetId"]}},
         ]
     else:
         target = copy["sheetId"]
-        requests = [resize_request(target, nrows, ncols, title=title)]
+        requests = [resize_request(target, tab_rows, ncols, title=title)]
     book.batch(requests + data_tab_requests(target, ncols))
     book.reload()
     return f"{title}: {nrows - 2} rows · refreshed {entry['refreshedAt']}"
