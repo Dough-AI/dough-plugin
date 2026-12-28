@@ -313,13 +313,15 @@ def record_sheet_failure(tab: str, target: list[str], meta_path: str) -> str | N
     dough = find_dough()
     if dough is None:
         return "dough is not installed or not on the PATH"
-    argv = [dough, "client-mcp", "record-sheet", meta_path, "--tab", tab, *target]
+    # --tab=<name>: a tab named like a flag stays a value. stdin closed: a
+    # prompt (say, to log in) fails at once instead of waiting out the timeout.
+    argv = [dough, "client-mcp", "record-sheet", meta_path, f"--tab={tab}", *target]
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False,
-                              timeout=RECORD_SHEET_TIMEOUT_SECONDS)
+        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              stdin=subprocess.DEVNULL, check=False, timeout=RECORD_SHEET_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         return f"dough did not answer within {RECORD_SHEET_TIMEOUT_SECONDS} seconds"
-    except OSError as error:
+    except (OSError, ValueError) as error:
         return str(error)
     if done.returncode == 0:
         return None
@@ -329,7 +331,7 @@ def record_sheet_failure(tab: str, target: list[str], meta_path: str) -> str | N
 
 def record_client_mcp_tab(entry: dict, tab: str, target: list[str]) -> None:
     """Record where a client MCP entry's rows were written. `target` is
-    ["--url", <url>] or ["--file", <name>]."""
+    ["--url=<url>"] or ["--file=<name>"]."""
     meta_path = entry.get("clientMcpMeta")
     if not meta_path or collect_id_of(meta_path) is None:
         return
@@ -343,7 +345,7 @@ def record_written_tabs(workbook: str, entries: list[dict]) -> None:
     A workbook on a laptop has no URL, so Dough gets its file name."""
     for entry in entries:
         if entry.get("clientMcpMeta"):
-            record_client_mcp_tab(entry, entry["sheet"], ["--file", Path(workbook).name])
+            record_client_mcp_tab(entry, entry["sheet"], [f"--file={Path(workbook).name}"])
 
 def load_payload(path: str) -> list:
     try:

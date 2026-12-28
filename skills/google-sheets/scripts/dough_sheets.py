@@ -932,13 +932,15 @@ def record_sheet_failure(tab: str, target: list[str], meta_path: str) -> str | N
     dough = find_dough()
     if dough is None:
         return "dough is not installed or not on the PATH"
-    argv = [dough, "client-mcp", "record-sheet", meta_path, "--tab", tab, *target]
+    # --tab=<name>: a tab named like a flag stays a value. stdin closed: a
+    # prompt (say, to log in) fails at once instead of waiting out the timeout.
+    argv = [dough, "client-mcp", "record-sheet", meta_path, f"--tab={tab}", *target]
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False,
-                              timeout=RECORD_SHEET_TIMEOUT_SECONDS)
+        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              stdin=subprocess.DEVNULL, check=False, timeout=RECORD_SHEET_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         return f"dough did not answer within {RECORD_SHEET_TIMEOUT_SECONDS} seconds"
-    except OSError as error:
+    except (OSError, ValueError) as error:
         return str(error)
     if done.returncode == 0:
         return None
@@ -948,7 +950,7 @@ def record_sheet_failure(tab: str, target: list[str], meta_path: str) -> str | N
 
 def record_client_mcp_tab(entry: dict, tab: str, target: list[str]) -> None:
     """Record where a client MCP entry's rows were written. `target` is
-    ["--url", <url>] or ["--file", <name>]."""
+    ["--url=<url>"] or ["--file=<name>"]."""
     meta_path = entry.get("clientMcpMeta")
     if not meta_path or collect_id_of(meta_path) is None:
         return
@@ -961,7 +963,7 @@ def record_written_tabs(book: Spreadsheet, entries: list[dict]) -> None:
     """After write_all: record each client MCP tab's link on its collect.
     write_data_sheet reloads the book after each tab, so book.tabs is current."""
     for entry in entries:
-        if not entry.get("clientMcpMeta"):
+        if not entry.get("clientMcpMeta") or collect_id_of(entry["clientMcpMeta"]) is None:
             continue
         tab = entry["sheet"]
         props = book.tabs.get(tab)
@@ -969,7 +971,7 @@ def record_written_tabs(book: Spreadsheet, entries: list[dict]) -> None:
             print(f"Couldn't record the worksheet for {tab} on Dough: the tab is not in the spreadsheet. The rows are written.",
                   file=sys.stderr)
             continue
-        record_client_mcp_tab(entry, tab, ["--url", f"{url_of(book.sid)}#gid={props['sheetId']}"])
+        record_client_mcp_tab(entry, tab, [f"--url={url_of(book.sid)}#gid={props['sheetId']}"])
 
 def load_payload(path: str) -> list:
     try:

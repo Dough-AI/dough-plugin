@@ -55,6 +55,7 @@ class Runs:
     def __call__(self, argv, **kwargs):
         self.calls.append(argv)
         assert kwargs.get("timeout") == 20
+        assert kwargs.get("errors") == "replace" and kwargs.get("stdin") == subprocess.DEVNULL
         if self.raises is not None:
             raise self.raises
         return subprocess.CompletedProcess(argv, self.returncode, stdout="", stderr=self.stderr)
@@ -80,16 +81,16 @@ class FakeBook:
 def test_sheets_records_the_tab_url_with_its_gid(tmp_path, dough, capsys):
     entry = client_entry(tmp_path, collectId=COLLECT_ID)
     ds.record_written_tabs(FakeBook({"QBO Invoices": {"sheetId": 42}}), [entry])
-    assert dough.calls == [["/bin/dough", "client-mcp", "record-sheet", entry["clientMcpMeta"], "--tab", "QBO Invoices",
-                            "--url", "https://docs.google.com/spreadsheets/d/sheet123/edit#gid=42"]]
+    assert dough.calls == [["/bin/dough", "client-mcp", "record-sheet", entry["clientMcpMeta"], "--tab=QBO Invoices",
+                            "--url=https://docs.google.com/spreadsheets/d/sheet123/edit#gid=42"]]
     assert capsys.readouterr().err == ""
 
 
 def test_excel_records_the_workbook_file_name_only(tmp_path, dough):
     entry = client_entry(tmp_path, collectId=COLLECT_ID)
     dx.record_written_tabs(str(tmp_path / "close" / "AR Roll-forward.xlsx"), [entry])
-    assert dough.calls == [["/bin/dough", "client-mcp", "record-sheet", entry["clientMcpMeta"], "--tab", "QBO Invoices",
-                            "--file", "AR Roll-forward.xlsx"]]
+    assert dough.calls == [["/bin/dough", "client-mcp", "record-sheet", entry["clientMcpMeta"], "--tab=QBO Invoices",
+                            "--file=AR Roll-forward.xlsx"]]
 
 
 @pytest.mark.parametrize("module", MODULES)
@@ -104,7 +105,7 @@ def test_no_call_for_an_entry_without_client_mcp_meta(tmp_path, dough, module):
 
 @pytest.mark.parametrize("module", MODULES)
 def test_no_call_for_a_meta_written_before_collect_ids(tmp_path, dough, module, capsys):
-    module.record_client_mcp_tab(client_entry(tmp_path), "QBO Invoices", ["--file", "b.xlsx"])
+    module.record_client_mcp_tab(client_entry(tmp_path), "QBO Invoices", ["--file=b.xlsx"])
     assert dough.calls == []
     assert capsys.readouterr().err == ""
 
@@ -117,18 +118,20 @@ def test_no_call_for_a_meta_written_before_collect_ids(tmp_path, dough, module, 
     (Runs(returncode=1), "dough exited 1"),
     (Runs(raises=subprocess.TimeoutExpired(["dough"], 20)), "dough did not answer within 20 seconds"),
     (Runs(raises=FileNotFoundError("no such file: dough")), "no such file: dough"),
+    (Runs(raises=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")),
+     "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"),
 ])
 def test_a_failure_is_one_warning_line(tmp_path, monkeypatch, capsys, module, runs, reason):
     monkeypatch.setattr(module, "find_dough", lambda: "/bin/dough")
     monkeypatch.setattr(module.subprocess, "run", runs)
-    module.record_client_mcp_tab(client_entry(tmp_path, collectId=COLLECT_ID), "QBO Invoices", ["--file", "b.xlsx"])
+    module.record_client_mcp_tab(client_entry(tmp_path, collectId=COLLECT_ID), "QBO Invoices", ["--file=b.xlsx"])
     assert capsys.readouterr().err == f"Couldn't record the worksheet for QBO Invoices on Dough: {reason}. The rows are written.\n"
 
 
 @pytest.mark.parametrize("module", MODULES)
 def test_dough_missing_is_one_warning_line(tmp_path, monkeypatch, capsys, module):
     monkeypatch.setattr(module, "find_dough", lambda: None)
-    module.record_client_mcp_tab(client_entry(tmp_path, collectId=COLLECT_ID), "QBO Invoices", ["--file", "b.xlsx"])
+    module.record_client_mcp_tab(client_entry(tmp_path, collectId=COLLECT_ID), "QBO Invoices", ["--file=b.xlsx"])
     assert capsys.readouterr().err == (
         "Couldn't record the worksheet for QBO Invoices on Dough: dough is not installed or not on the PATH. "
         "The rows are written.\n")
@@ -212,3 +215,56 @@ def test_sheets_records_nothing_when_write_all_fails(tmp_path, monkeypatch, doug
     with pytest.raises(SystemExit):
         ds.cmd_refresh(argparse.Namespace(payload="p", sheet=FAKE_SID, sheets="", all=False))
     assert dough.calls == []
+
+
+def test_output_that_is_not_utf8_is_a_warning_not_a_crash(tmp_path, monkeypatch, capsys):
+    """Run a real child that writes bytes no UTF-8 decoder accepts and fails."""
+    import sys as _sys
+    child = tmp_path / "child.py"
+    child.write_text("import sys\nsys.stderr.buffer.write(b'bad \\xff\\xfe\\n')\nsys.exit(1)\n", encoding="utf-8")
+    real_run = subprocess.run
+    monkeypatch.setattr(ds, "find_dough", lambda: _sys.executable)
+    monkeypatch.setattr(ds.subprocess, "run", lambda argv, **kw: real_run([argv[0], str(child)], **kw))
+    ds.record_client_mcp_tab(client_entry(tmp_path, collectId=COLLECT_ID), "QBO Invoices", ["--file=b.xlsx"])
+    err = capsys.readouterr().err
+    assert err.startswith("Couldn't record the worksheet for QBO Invoices on Dough: bad ") and err.count("\n") == 1
+
+
+def test_sheets_a_missing_tab_with_an_old_meta_stays_silent(tmp_path, dough, capsys):
+    ds.record_written_tabs(FakeBook({}), [client_entry(tmp_path)])
+    assert dough.calls == [] and capsys.readouterr().err == ""
+
+
+def test_sheets_refresh_with_a_subset_records_only_the_tabs_it_wrote(tmp_path, monkeypatch):
+    recorded = []
+    entry = dict(client_entry(tmp_path, collectId=COLLECT_ID), queryId="x", sqlSnapshot="{}", refreshedAt="t", rowCount=2)
+    other = dict(entry, sheet="Payments")
+    monkeypatch.setattr(ds, "load_payload", lambda path: [entry, other])
+    monkeypatch.setattr(ds, "Gws", lambda: None)
+    monkeypatch.setattr(ds, "Spreadsheet", lambda gws, sid: FakeBook({"QBO Invoices": {"sheetId": 7}, "Payments": {"sheetId": 8}}))
+    monkeypatch.setattr(ds, "read_manifest", lambda book: [{"sheet": "QBO Invoices", "row": 4}, {"sheet": "Payments", "row": 5}])
+    monkeypatch.setattr(ds, "adopt_legacy_manifest", lambda book: None)
+    monkeypatch.setattr(ds, "write_all", lambda book, entries, rows: ["ok"])
+    monkeypatch.setattr(ds, "record_written_tabs", lambda book, entries: recorded.extend(e["sheet"] for e in entries))
+    ds.cmd_refresh(argparse.Namespace(payload="p", sheet=FAKE_SID, sheets="Payments", all=False))
+    assert recorded == ["Payments"]
+
+
+def test_excel_refresh_with_a_subset_records_only_the_tabs_it_wrote(tmp_path, monkeypatch):
+    book = tmp_path / "book.xlsx"
+    plain_csv = tmp_path / "plain.csv"
+    plain_csv.write_text("month,revenue\n2026-01,100\n", encoding="utf-8")
+    plain = {"sheet": "Revenue", "queryId": "q-1", "queryName": "Revenue", "sqlSnapshot": "SELECT 1",
+             "refreshedAt": "t", "rowCount": 1, "csvPath": str(plain_csv)}
+    payload = tmp_path / "payload.json"
+    payload.write_text(json.dumps({"entries": [client_entry(tmp_path, collectId=COLLECT_ID), plain]}), encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(dx, "find_dough", lambda: "/bin/dough")
+    monkeypatch.setattr(dx.subprocess, "run", lambda argv, **kw: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    dx.cmd_create(argparse.Namespace(workbook=str(book), payload=str(payload)))
+    assert [c[4] for c in calls] == ["--tab=QBO Invoices"]
+    calls.clear()
+    dx.cmd_refresh(argparse.Namespace(workbook=str(book), payload=str(payload), sheets="Revenue", all=False))
+    assert calls == []
+    dx.cmd_refresh(argparse.Namespace(workbook=str(book), payload=str(payload), sheets="QBO Invoices", all=False))
+    assert [c[4] for c in calls] == ["--tab=QBO Invoices"]
