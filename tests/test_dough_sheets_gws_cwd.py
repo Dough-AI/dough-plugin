@@ -103,10 +103,14 @@ def test_an_explicit_cwd_is_still_used(sheets, agent, tmp_path):
 
 
 def test_every_gws_subprocess_goes_through_run_gws():
-    """A new raw subprocess.run would bring the stray file back."""
+    """A new raw subprocess.run would bring the stray file back. The one other
+    run is record_sheet_failure's, and it runs dough, never gws."""
     text = SCRIPT.read_text(encoding="utf-8")
     body = text.split("def run_gws", 1)[1].split("\nclass Gws", 1)[0]
-    assert text.count("subprocess.run(") == body.count("subprocess.run(")
+    record = text.split("def record_sheet_failure", 1)[1].split("\ndef ", 1)[0]
+    assert record.count("subprocess.run(") == 1
+    assert '[dough, "client-mcp", "record-sheet"' in record and "gws" not in record
+    assert text.count("subprocess.run(") == body.count("subprocess.run(") + 1
 
 
 def test_gws_connect_runs_its_delete_from_a_scratch_folder_and_says_why():

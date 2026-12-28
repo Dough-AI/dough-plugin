@@ -90,6 +90,8 @@ A manifest row whose `sql_snapshot` starts `{"kind":"client_mcp"` holds rows
 only by collecting again and passing collect's `.meta.json` as `clientMcpMeta`
 (see the script's `--help`). Never type an MCP response into a managed tab.
 
+The script then records the tab on Dough for the MCP call's page. A failure there only warns.
+
 ## Creating a managed tab
 
 1. Develop and verify the SQL interactively (`integrations.query`).

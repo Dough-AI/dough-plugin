@@ -26,7 +26,10 @@ Exit codes: 0 success · 2 usage/validation error · 3 manifest drift or version
 import argparse
 import csv
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -267,6 +270,83 @@ def client_mcp_entry(entry: dict) -> dict:
             "refreshedAt": meta["collectedAt"], "refreshNotes": notes}
 
 
+# After a client MCP tab is written, tell Dough which sheet and tab hold the
+# rows, so the MCP call's page can link each month to them. Best effort: the
+# rows are already written and nothing depends on the link, so a failure is one
+# warning line, never an exit code. Always through the dough CLI, which holds
+# the person's login; this script never talks to Dough itself.
+RECORD_SHEET_TIMEOUT_SECONDS = 20
+
+
+def find_dough() -> str | None:
+    """DOUGH_BIN, then PATH, then where the Dough installer puts it."""
+    override = os.environ.get("DOUGH_BIN")
+    if override:
+        return override if Path(override).is_file() else None
+    found = shutil.which("dough")
+    if found:
+        return found
+    home = Path.home()
+    local_app_data = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+    for candidate in (
+        Path("/usr/local/bin/dough"),
+        home / ".local" / "bin" / "dough",
+        local_app_data / "dough" / "bin" / "dough.exe",
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def collect_id_of(meta_path: str) -> str | None:
+    """The collect's id, or None for a meta written before CLI 0.3.29."""
+    try:
+        meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    collect_id = meta.get("collectId") if isinstance(meta, dict) else None
+    return collect_id if isinstance(collect_id, str) and collect_id else None
+
+
+def record_sheet_failure(tab: str, target: list[str], meta_path: str) -> str | None:
+    """Run `dough client-mcp record-sheet`; the reason it failed, or None."""
+    dough = find_dough()
+    if dough is None:
+        return "dough is not installed or not on the PATH"
+    # --tab=<name>: a tab named like a flag stays a value. stdin closed: a
+    # prompt (say, to log in) fails at once instead of waiting out the timeout.
+    argv = [dough, "client-mcp", "record-sheet", meta_path, f"--tab={tab}", *target]
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              stdin=subprocess.DEVNULL, check=False, timeout=RECORD_SHEET_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return f"dough did not answer within {RECORD_SHEET_TIMEOUT_SECONDS} seconds"
+    except (OSError, ValueError) as error:
+        return str(error)
+    if done.returncode == 0:
+        return None
+    lines = [line.strip() for line in (done.stderr or done.stdout or "").splitlines() if line.strip()]
+    return lines[-1].rstrip(".") if lines else f"dough exited {done.returncode}"
+
+
+def record_client_mcp_tab(entry: dict, tab: str, target: list[str]) -> None:
+    """Record where a client MCP entry's rows were written. `target` is
+    ["--url=<url>"] or ["--file=<name>"]."""
+    meta_path = entry.get("clientMcpMeta")
+    if not meta_path or collect_id_of(meta_path) is None:
+        return
+    reason = record_sheet_failure(tab, target, meta_path)
+    if reason is not None:
+        print(f"Couldn't record the worksheet for {tab} on Dough: {reason}. The rows are written.", file=sys.stderr)
+
+
+def record_written_tabs(workbook: str, entries: list[dict]) -> None:
+    """After the workbook is saved: record each client MCP tab on its collect.
+    A workbook on a laptop has no URL, so Dough gets its file name."""
+    for entry in entries:
+        if entry.get("clientMcpMeta"):
+            record_client_mcp_tab(entry, entry["sheet"], [f"--file={Path(workbook).name}"])
+
 def load_payload(path: str) -> list:
     try:
         with open(path, encoding="utf-8") as f:
@@ -311,6 +391,7 @@ def cmd_create(args) -> None:
         summaries.append(write_data_sheet(wb, entry))
         write_manifest_row(manifest_ws, entry)
     wb.save(args.workbook)
+    record_written_tabs(args.workbook, entries)
     print("\n".join(summaries))
 
 
@@ -336,6 +417,7 @@ def cmd_refresh(args) -> None:
         summaries.append(write_data_sheet(wb, entry))
         write_manifest_row(manifest_ws, entry)
     wb.save(args.workbook)
+    record_written_tabs(args.workbook, [e for e in entries if e["sheet"] in wanted])
     print("\n".join(summaries) if summaries else "nothing to refresh")
 
 
